@@ -99,12 +99,37 @@ jobs:
           echo "NovaShop failed to start"
           cat server.log
           exit 1
+      
+      - name: Run complete Playwright suite
+        id: playwright
+        continue-on-error: true
+        run: npx playwright test --project=chromium --workers=1 --retries=0 --timeout=90000
 
-      - name: Run selected Playwright API test
-        run: npx playwright test tests/novashop-api.spec.ts --project=chromium --grep "RET-02" --workers=1 --timeout=90000
+      - name: Run DeepEval quality tests
+        id: deepeval
+        continue-on-error: true
+        run: deepeval test run evals -- --ignore=evals/test_novashop_drift.py
 
-      - name: Run DeepEval correctness test
-        run: deepeval test run evals/test_novashop_correctness.py
+      - name: Run drift comparison
+        id: drift
+        continue-on-error: true
+        run: python -m pytest evals/test_novashop_drift.py -s
+
+      - name: Verify all test suites passed
+        if: always()
+        run: |
+          echo "Playwright: ${{ steps.playwright.outcome }}"
+          echo "DeepEval: ${{ steps.deepeval.outcome }}"
+          echo "Drift: ${{ steps.drift.outcome }}"
+
+          if [ "${{ steps.playwright.outcome }}" != "success" ] ||
+             [ "${{ steps.deepeval.outcome }}" != "success" ] ||
+             [ "${{ steps.drift.outcome }}" != "success" ]; then
+            echo "One or more test suites failed"
+            exit 1
+          fi
+
+          echo "All test suites passed"
 
       - name: Upload diagnostics on failure
         if: failure()
